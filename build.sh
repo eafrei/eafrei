@@ -167,6 +167,40 @@ if (( build_zip )); then
     name="eafrei-$version-$target"
     bin="target/$target/release/eafrei.exe"
     cargo build --release --locked --bin eafrei --target "$target"
+
+    ts_host="timestamp"
+    ts_url="http://${ts_host}.digicert.com"
+    cert_dir="${EAFREI_WIN_CERT_DIR:-$HOME/.local/share/eafrei}"
+    cert_path="${EAFREI_WIN_CERT:-$cert_dir/eafrei-win.pfx}"
+    cert_pass="${EAFREI_WIN_CERT_PASS:-eafrei}"
+
+    if command -v osslsigncode >/dev/null 2>&1; then
+        if [[ ! -f "$cert_path" ]]; then
+            mkdir -p -- "$cert_dir"
+            openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes \
+                -keyout "$cert_dir/eafrei-win.key" \
+                -out "$cert_dir/eafrei-win.crt" \
+                -subj "/CN=eafrei/O=eafrei" \
+                -addext "extendedKeyUsage=codeSigning" >/dev/null 2>&1
+            openssl pkcs12 -export -out "$cert_path" \
+                -inkey "$cert_dir/eafrei-win.key" \
+                -in "$cert_dir/eafrei-win.crt" \
+                -passout "pass:$cert_pass" >/dev/null 2>&1
+        fi
+
+        if [[ -f "$cert_path" ]]; then
+            osslsigncode sign \
+                -pkcs12 "$cert_path" \
+                -pass "$cert_pass" \
+                -n "eafrei" \
+                -i "https://github.com/eafrei/eafrei" \
+                -t "$ts_url" \
+                -in "$bin" \
+                -out "${bin}.signed"
+            mv -f -- "${bin}.signed" "$bin"
+        fi
+    fi
+
     stage=$(mktemp -d -- "target/.eafrei-zip.XXXXXXXX")
     pkg="$stage/$name"
     mkdir -p -- "$pkg" "$pkg/config" "$pkg/public" "$pkg/certs" "$pkg/var/mail"
