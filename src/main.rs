@@ -157,9 +157,9 @@ fn args() -> Result<Option<Action>> {
             let default_dir = Path::new("config");
             let lang = config::get_lang(default_dir);
             if lang == "pl" {
-                println!("eafrei [config KATALOG]\neafrei check\neafrei reload\neafrei status\neafrei set-lang [pl|en]\neafrei add email-acc <nazwa>\neafrei help\neafrei version\nKonfiguracja: config > EAFREI_CONFIG > /etc/eafrei > config");
+                println!("eafrei config /sciezka/do/konfiguracji\neafrei check\neafrei reload\neafrei status\neafrei set-lang [pl|en]\neafrei add email-acc <nazwa>\neafrei help\neafrei version\nKonfiguracja: config > EAFREI_CONFIG > /etc/eafrei > config");
             } else {
-                println!("eafrei [config DIR]\neafrei check\neafrei reload\neafrei status\neafrei set-lang [pl|en]\neafrei add email-acc <name>\neafrei help\neafrei version\nConfig: config > EAFREI_CONFIG > /etc/eafrei > config");
+                println!("eafrei config /path/to/config\neafrei check\neafrei reload\neafrei status\neafrei set-lang [pl|en]\neafrei add email-acc <name>\neafrei help\neafrei version\nConfig: config > EAFREI_CONFIG > /etc/eafrei > config");
             }
             return Ok(None);
         } else if arg == "add" {
