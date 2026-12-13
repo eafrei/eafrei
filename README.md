@@ -166,6 +166,12 @@ mv target/x86_64-pc-windows-gnu/release/eafrei-signed.exe \
 
 And after that, Defender shouldn't empty the `.exe` file after extracting.
 
+>[!NOTE]
+>Because this uses a self-signed certificate (not a comercial EV/OV certificate from a trusted CA), Windows SmartScreen or Defender may still show a warning or block the binary on other machines.
+
+>[!WARNING]
+>We recommend you change the password from `eafrei` to a strong one.
+
 # Reporting vulnerabilities
 
 Please follow [this guide](SECURITY.md) to correctly report a vulnerability found in eafrei. Do **not** report security vulnerabilities through public GitHub issues.
