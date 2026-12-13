@@ -3,15 +3,13 @@
 </p>
 <p align="center"><b>A web server built in Rust with reverse proxy and .htaccess support</b></p>
 <div align="center">
-  <a href="https://rust-lang.org/"><img src="https://img.shields.io/badge/100%25-Rust-orange?style=flat-square&logo=rust" alt="Rust"></a>
-  <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square
-" alt="MIT license"></a>
-<a href="https://opensource.org/license/apache-2.0"><img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache 2.0 license"></a>
-<img src="https://img.shields.io/badge/Runs_on-Windows_and_Linux-green?style=flat-square
-" alt="Windows and Linux">
-<img src="https://img.shields.io/badge/Open-source-red?style=flat-square
-" alt="Open source">
+  <a href="https://rust-lang.org"><img src="https://img.shields.io/badge/100%25-Rust-orange?style=flat-square&logo=rust" alt="Rust"></a>
+  <a href="https://opensource.org/license/mit"><img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square" alt="MIT license"></a>
+  <a href="https://opensource.org/license/apache-2.0"><img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache 2.0 license"></a>
+  <img src="https://img.shields.io/badge/Runs_on-Windows_and_Linux-green?style=flat-square" alt="Windows and Linux">
+  <img src="https://img.shields.io/badge/Open-source-red?style=flat-square" alt="Open source">
 </div>
+
 
 > [!NOTE]
 > eafrei is in an early stage right now and shouldn't replace other servers like NGINX or Apache Web Server
