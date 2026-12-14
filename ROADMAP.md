@@ -27,6 +27,7 @@ These features are not yet implemented in eafrei.
 - Brotli / Zstd response compression alongside Gzip
 - Automatic TLS certificate provisioning via ACME (Let's Encrypt)
 - Native Windows Service support (running in the background without an open `cmd` window)
+- Password hashing for mail accounts with Argon2id (replacing the current custom BLAKE3 scheme), with migration of existing accounts
 
 ### How to help
 
