@@ -13,7 +13,7 @@ These features are implemented in eafrei.
 - Reverse proxy with Round-Robin Load Balancing, body streaming and active background health checks
 - PHP FastCGI integration over TCP loopback or Unix sockets
 - Zero downtime configuration reload
-- Shared per-IP rate limiting (Limiter) and path travelsal protection (cap-std)
+- Sharded per-IP rate limiting (Limiter) and path travelsal protection (cap-std)
 - Built-in local SMTP inbox
 - Mail account passwords hashed with Argon2id (19 MiB, 2 iterations, 1 lane)
 
