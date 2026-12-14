@@ -28,11 +28,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Prepare Windows signing certificate
-        if: ${{ secrets.WIN_PFX_BASE64 != '' }}
         env:
           WIN_PFX_BASE64: ${{ secrets.WIN_PFX_BASE64 }}
           WIN_PFX_PASS: ${{ secrets.WIN_PFX_PASS }}
         run: |
+          if [[ -z "$WIN_PFX_BASE64" ]]; then
+            echo "No signing certificate secret set; build.sh will use a self-signed one."
+            exit 0
+          fi
           printf '%s' "$WIN_PFX_BASE64" | base64 -d > "$RUNNER_TEMP/eafrei-win.pfx"
           echo "EAFREI_WIN_CERT=$RUNNER_TEMP/eafrei-win.pfx" >> "$GITHUB_ENV"
           echo "EAFREI_WIN_CERT_PASS=$WIN_PFX_PASS" >> "$GITHUB_ENV"
