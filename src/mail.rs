@@ -4,9 +4,10 @@
 
 use anyhow::{anyhow, Context, Result};
 use argon2::{
-    password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
+    password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
     Algorithm, Argon2, Params, Version,
 };
+use subtle::ConstantTimeEq;
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
@@ -71,6 +72,46 @@ fn hash_password(password: &str) -> Result<String> {
         .hash_password(password.as_bytes(), &salt)
         .map_err(|e| anyhow!("failed to hash password: {e}"))?;
     Ok(hash.to_string())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasswordCheck {
+    Mismatch,
+    Match,
+    /// The password matched but the stored hash uses the legacy BLAKE3 format.
+    /// Carries a fresh Argon2id hash that should replace the stored one.
+    MatchRehash(String),
+}
+
+/// Checks `password` against a stored hash. Accepts Argon2id hashes and the legacy
+/// `blake3$...` format. Unknown formats never match.
+#[cfg_attr(not(test), allow(dead_code))] // Reserved for SMTP AUTH.
+pub fn verify_password(stored: &str, password: &str) -> Result<PasswordCheck> {
+    if stored.starts_with("$argon2") {
+        let parsed = PasswordHash::new(stored).map_err(|e| anyhow!("invalid stored hash: {e}"))?;
+        return Ok(match password_hasher()?.verify_password(password.as_bytes(), &parsed) {
+            Ok(()) => PasswordCheck::Match,
+            Err(_) => PasswordCheck::Mismatch,
+        });
+    }
+    match legacy_blake3_matches(stored, password) {
+        Some(true) => Ok(PasswordCheck::MatchRehash(hash_password(password)?)),
+        _ => Ok(PasswordCheck::Mismatch),
+    }
+}
+
+fn legacy_blake3_matches(stored: &str, password: &str) -> Option<bool> {
+    let rest = stored.strip_prefix("blake3$")?;
+    let (salt_prefix, expected) = rest.split_once('$')?;
+    let mut digest = *blake3::hash(format!("{salt_prefix}:{password}").as_bytes()).as_bytes();
+    for _ in 0..4096 {
+        let mut h = blake3::Hasher::new();
+        h.update(salt_prefix.as_bytes());
+        h.update(&digest);
+        digest = *h.finalize().as_bytes();
+    }
+    let actual = blake3::Hash::from_bytes(digest).to_hex();
+    Some(bool::from(actual.as_str().as_bytes().ct_eq(expected.as_bytes())))
 }
 
 fn current_timestamp() -> String {
@@ -425,15 +466,45 @@ pub async fn serve(
 mod tests {
     use super::*;
 
+    /// Builds a hash in the legacy format that the server used before Argon2id.
+    fn legacy_hash(salt_prefix: &str, password: &str) -> String {
+        let mut digest = *blake3::hash(format!("{salt_prefix}:{password}").as_bytes()).as_bytes();
+        for _ in 0..4096 {
+            let mut h = blake3::Hasher::new();
+            h.update(salt_prefix.as_bytes());
+            h.update(&digest);
+            digest = *h.finalize().as_bytes();
+        }
+        format!("blake3${salt_prefix}${}", blake3::Hash::from_bytes(digest).to_hex())
+    }
+
     #[test]
     fn passwords_are_hashed_with_argon2id() {
-        use argon2::password_hash::{PasswordHash, PasswordVerifier};
         let hash = hash_password("correct horse").expect("hash password");
         assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
-        let parsed = PasswordHash::new(&hash).expect("parse hash");
-        let hasher = password_hasher().expect("hasher");
-        assert!(hasher.verify_password(b"correct horse", &parsed).is_ok());
-        assert!(hasher.verify_password(b"wrong password", &parsed).is_err());
+        assert_eq!(verify_password(&hash, "correct horse").expect("verify"), PasswordCheck::Match);
+        assert_eq!(verify_password(&hash, "wrong password").expect("verify"), PasswordCheck::Mismatch);
+    }
+
+    #[test]
+    fn legacy_hash_matches_and_is_marked_for_rehash() {
+        let stored = legacy_hash("0123456789abcdef0123456789abcdef", "correct horse");
+        match verify_password(&stored, "correct horse").expect("verify") {
+            PasswordCheck::MatchRehash(new_hash) => {
+                assert!(new_hash.starts_with("$argon2id$"));
+                assert_eq!(
+                    verify_password(&new_hash, "correct horse").expect("verify new hash"),
+                    PasswordCheck::Match
+                );
+            }
+            other => panic!("expected rehash, got {other:?}"),
+        }
+        assert_eq!(verify_password(&stored, "wrong password").expect("verify"), PasswordCheck::Mismatch);
+    }
+
+    #[test]
+    fn unknown_hash_format_never_matches() {
+        assert_eq!(verify_password("plain-text", "plain-text").expect("verify"), PasswordCheck::Mismatch);
     }
 
     #[test]
