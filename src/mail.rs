@@ -2,7 +2,11 @@
 // Copyright (c) 2026 The eafrei Project
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
+use argon2::{
+    password_hash::{rand_core::OsRng, PasswordHasher, SaltString},
+    Algorithm, Argon2, Params, Version,
+};
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
@@ -50,31 +54,23 @@ pub struct MailStore {
     pub accounts: Vec<Account>,
 }
 
-fn hash_password(name: &str, password: &str) -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let s1 = std::collections::hash_map::RandomState::new()
-        .build_hasher()
-        .finish();
-    let s2 = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let mut salt_hasher = blake3::Hasher::new();
-    salt_hasher.update(&s1.to_le_bytes());
-    salt_hasher.update(&s2.to_le_bytes());
-    salt_hasher.update(&std::process::id().to_le_bytes());
-    salt_hasher.update(name.as_bytes());
-    let salt = salt_hasher.finalize().to_hex();
-    let salt_prefix = &salt[..32];
-    let mut digest = *blake3::hash(format!("{salt_prefix}:{password}").as_bytes()).as_bytes();
-    for _ in 0..4096 {
-        let mut h = blake3::Hasher::new();
-        h.update(salt_prefix.as_bytes());
-        h.update(&digest);
-        digest = *h.finalize().as_bytes();
-    }
-    let hex = blake3::Hash::from_bytes(digest).to_hex();
-    format!("blake3${salt_prefix}${hex}")
+// Argon2id with 19 MiB of memory, 2 iterations and 1 lane (OWASP minimum recommendation).
+const ARGON2_MEMORY_KIB: u32 = 19 * 1024;
+const ARGON2_ITERATIONS: u32 = 2;
+const ARGON2_PARALLELISM: u32 = 1;
+
+fn password_hasher() -> Result<Argon2<'static>> {
+    let params = Params::new(ARGON2_MEMORY_KIB, ARGON2_ITERATIONS, ARGON2_PARALLELISM, None)
+        .map_err(|e| anyhow!("invalid Argon2 parameters: {e}"))?;
+    Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
+}
+
+fn hash_password(password: &str) -> Result<String> {
+    let salt = SaltString::generate(&mut OsRng);
+    let hash = password_hasher()?
+        .hash_password(password.as_bytes(), &salt)
+        .map_err(|e| anyhow!("failed to hash password: {e}"))?;
+    Ok(hash.to_string())
 }
 
 fn current_timestamp() -> String {
@@ -138,9 +134,9 @@ impl MailStore {
         Ok(())
     }
 
-    pub fn add_or_update(&mut self, name: &str, password: &str, no_reply: bool) {
+    pub fn add_or_update(&mut self, name: &str, password: &str, no_reply: bool) -> Result<()> {
         let now = current_timestamp();
-        let hashed = hash_password(name, password);
+        let hashed = hash_password(password)?;
         if let Some(acc) = self.accounts.iter_mut().find(|a| a.name.eq_ignore_ascii_case(name)) {
             acc.password = hashed;
             acc.no_reply = no_reply;
@@ -153,6 +149,7 @@ impl MailStore {
                 messages: Vec::new(),
             });
         }
+        Ok(())
     }
 
     pub fn record_message(&mut self, root: &Path, filename: &str, from: &str, to: &[String], data: &[u8]) {
@@ -215,12 +212,12 @@ impl MailStore {
     }
 }
 
-pub fn save_account(dir: &Path, name: &str, password: &str, no_reply: bool) -> io::Result<()> {
+pub fn save_account(dir: &Path, name: &str, password: &str, no_reply: bool) -> Result<()> {
     let _guard = STORE_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     std::fs::create_dir_all(dir)?;
     let mut store = MailStore::load_from_dir(dir);
-    store.add_or_update(name, password, no_reply);
-    store.save_to_dir(dir)
+    store.add_or_update(name, password, no_reply)?;
+    Ok(store.save_to_dir(dir)?)
 }
 
 async fn line<R: AsyncBufRead + Unpin>(r: &mut R, buf: &mut Vec<u8>) -> io::Result<bool> {
@@ -429,10 +426,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn passwords_are_hashed_with_argon2id() {
+        use argon2::password_hash::{PasswordHash, PasswordVerifier};
+        let hash = hash_password("correct horse").expect("hash password");
+        assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
+        let parsed = PasswordHash::new(&hash).expect("parse hash");
+        let hasher = password_hasher().expect("hasher");
+        assert!(hasher.verify_password(b"correct horse", &parsed).is_ok());
+        assert!(hasher.verify_password(b"wrong password", &parsed).is_err());
+    }
+
+    #[test]
     fn pruned_messages_are_removed_from_disk() {
         let dir = tempfile::tempdir().expect("temporary directory");
         let mut store = MailStore::default();
-        store.add_or_update("inbox", "password", false);
+        store
+            .add_or_update("inbox", "password", false)
+            .expect("add account");
 
         for index in 0..=MAX_MESSAGES {
             let filename = format!("message-{index}.eml");
