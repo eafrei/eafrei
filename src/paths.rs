@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Antoni "pikkunalka" Kundera
+// Copyright (c) 2026 The eafrei Project
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 use axum::http::StatusCode;
 use percent_encoding::percent_decode_str;
 use std::borrow::Cow;

@@ -1,3 +1,7 @@
+// Copyright (c) 2026 Antoni "pikkunalka" Kundera
+// Copyright (c) 2026 The eafrei Project
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
 #![forbid(unsafe_code)]
 mod assets;
 mod config;
