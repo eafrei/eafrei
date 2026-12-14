@@ -1,0 +1,74 @@
+name: Patch release
+
+on:
+  schedule:
+    # Monday and Thursday at 08:00 UTC (09:00 in Warsaw in winter, 10:00 in summer)
+    - cron: '0 8 * * 1,4'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: releases
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      has_changes: ${{ steps.range.outputs.has_changes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: range
+        run: |
+          last=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          count=$(git rev-list --count --no-merges "${last:+$last..}HEAD")
+          if [[ "$count" -gt 0 ]]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.has_changes == 'true'
+    uses: ./.github/workflows/_build.yml
+
+  publish:
+    needs: [check, build]
+    if: needs.check.outputs.has_changes == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: target/packages
+
+      - name: Create patch release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          date=$(TZ=Europe/Warsaw date +%d%m%Y)
+          tag="${version}_patch_${date}"
+          n=2
+          while git rev-parse -q --verify "refs/tags/$tag" >/dev/null; do
+            tag="${version}_patch_${date}_${n}"
+            n=$((n + 1))
+          done
+
+          ./scripts/release-notes.sh > notes.md
+
+          gh release create "$tag" target/packages/* \
+            --target "$GITHUB_SHA" \
+            --title "$tag" \
+            --notes-file notes.md \
+            --latest=false
