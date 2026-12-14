@@ -10,6 +10,10 @@ range="${last:+$last..}HEAD"
 
 security_listed=0
 while IFS=$'\t' read -r sha subject; do
+    # Skip the version bump commit made by the release workflow.
+    if [[ "$subject" == "Bump version to "* ]]; then
+        continue
+    fi
     if [[ "${subject,,}" == "security patches"* ]]; then
         if (( security_listed == 0 )); then
             echo "- Security fixes (details withheld)"

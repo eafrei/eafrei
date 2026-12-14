@@ -3,10 +3,15 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Release version, must match Cargo.toml (e.g. 1.0.5)'
+      bump:
+        description: 'Which part of the version to increase'
         required: true
-        type: string
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: write
@@ -16,26 +21,62 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    uses: ./.github/workflows/_build.yml
-
-  publish:
-    needs: build
+  bump:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      sha: ${{ steps.bump.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Check version matches Cargo.toml
+      - name: Bump version in Cargo.toml and Cargo.lock
+        id: bump
         env:
-          INPUT_VERSION: ${{ inputs.version }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          if [[ "$version" != "$INPUT_VERSION" ]]; then
-            echo "Cargo.toml has version $version, but $INPUT_VERSION was requested." >&2
+          current=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          IFS=. read -r major minor patch <<< "$current"
+          case "$BUMP" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+          new="$major.$minor.$patch"
+
+          if git rev-parse -q --verify "refs/tags/$new" >/dev/null; then
+            echo "Tag $new already exists." >&2
             exit 1
           fi
+
+          sed -i -E "0,/^version = \"[^\"]+\"/s//version = \"$new\"/" Cargo.toml
+          # Updates the root package version in Cargo.lock without touching dependencies.
+          cargo metadata --format-version 1 > /dev/null
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git commit -m "Bump version to $new"
+          git push origin HEAD:main
+
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: bump
+    uses: ./.github/workflows/_build.yml
+    with:
+      ref: ${{ needs.bump.outputs.sha }}
+
+  publish:
+    needs: [bump, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.bump.outputs.sha }}
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -45,17 +86,13 @@ jobs:
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.version }}
+          TAG: ${{ needs.bump.outputs.version }}
+          SHA: ${{ needs.bump.outputs.sha }}
         run: |
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "Tag $TAG already exists." >&2
-            exit 1
-          fi
-
           ./scripts/release-notes.sh > notes.md
 
           gh release create "$TAG" target/packages/* \
-            --target "$GITHUB_SHA" \
+            --target "$SHA" \
             --title "$TAG" \
             --notes-file notes.md \
             --latest
