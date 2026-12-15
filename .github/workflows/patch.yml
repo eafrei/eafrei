@@ -69,6 +69,6 @@ jobs:
 
           gh release create "$tag" target/packages/* \
             --target "$GITHUB_SHA" \
-            --title "$tag" \
+            --title "${version} ${date} patch" \
             --notes-file notes.md \
             --latest=false
